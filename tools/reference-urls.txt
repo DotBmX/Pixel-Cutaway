@@ -1,0 +1,4 @@
+# One reference video per line: <name> <direct download URL>
+# The name becomes reference/<name>.mp4. Lines starting with # are ignored.
+# Example:
+# drill https://github.com/DotBmX/Pixel-Cutaway/releases/download/reference-videos/drill.mp4

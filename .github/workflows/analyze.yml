@@ -1,0 +1,41 @@
+name: Analyse reference reels
+
+on:
+  workflow_dispatch:
+
+jobs:
+  analyse:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Fetch reference videos from the links in tools/reference-urls.txt
+        run: |
+          mkdir -p reference
+          if ! grep -qv '^\s*\(#\|$\)' tools/reference-urls.txt; then
+            echo "tools/reference-urls.txt has no video links yet"
+            exit 1
+          fi
+          while read -r name url; do
+            case "$name" in ''|\#*) continue ;; esac
+            curl -fL --retry 3 -o "reference/$name.mp4" "$url"
+          done < tools/reference-urls.txt
+          ls -l reference
+
+      - name: Install ffmpeg and Python libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+          python3 -m pip install --break-system-packages numpy pillow
+
+      - name: Measure the reference reels and build contact sheets
+        run: |
+          mkdir -p out
+          python3 tools/analyze.py | tee out/analysis.txt
+
+      - name: Upload report and sheets
+        uses: actions/upload-artifact@v4
+        with:
+          name: analysis
+          path: out/
