@@ -98,11 +98,14 @@ def contact_sheet(path, out_path, step=0.5, cols=8, w=135, h=240):
     """One frame every `step` seconds, tiled left to right, top to bottom, so the
     whole reel can be looked at as a single picture."""
     dur = duration(path)
-    times = np.arange(0, dur, step)
+    times = np.arange(0, max(dur - 0.6, 0.0), step)
     rows = int(np.ceil(len(times) / cols))
     sheet = Image.new("RGB", (cols * w, rows * h), (0, 0, 0))
     for i, t in enumerate(times):
-        img = frame_at(path, float(t)).resize((w, h), Image.NEAREST)
+        try:
+            img = frame_at(path, float(t)).resize((w, h), Image.NEAREST)
+        except Exception:
+            continue
         sheet.paste(img, ((i % cols) * w, (i // cols) * h))
     sheet.save(out_path)
 
