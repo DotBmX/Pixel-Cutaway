@@ -8,9 +8,12 @@ on:
 jobs:
   render:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
+
+      - name: Install ffmpeg if missing
+        run: command -v ffmpeg || sudo apt-get install -y ffmpeg
 
       - name: Install Playwright outside the project
         run: npm install --prefix "$RUNNER_TEMP/render" playwright@1.47.2
@@ -18,7 +21,7 @@ jobs:
       - name: Install Chromium
         run: "$RUNNER_TEMP/render/node_modules/.bin/playwright install --with-deps chromium"
 
-      - name: Render frames and encode MP4
+      - name: Render frames, soundtrack and MP4
         run: NODE_PATH="$RUNNER_TEMP/render/node_modules" node tools/render.cjs
 
       - name: Upload reel

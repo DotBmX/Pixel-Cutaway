@@ -147,6 +147,7 @@
   });
 
   window.renderAt = render;
+  window.grab = function () { return off.toDataURL('image/png'); };
   render(0);
   requestAnimationFrame(loop);
 })();

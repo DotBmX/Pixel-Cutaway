@@ -5,7 +5,6 @@
 
   var PF = global.PF, PX = global.PX;
   var W = global.WORLD, C = W.C, TL = W.TL, BEAT = W.BEAT;
-  var HANDLE = '@YOURHANDLE';
   var CX = 135;
 
   /* ---- top row: speed badge, meter, RPM ------------------------------- */
@@ -36,7 +35,7 @@
     /* RPM counter on a green LCD */
     PX.frame(ctx, 200, 2, 66, 16, 2, 1, C.lcdD, C.slate);
     PF.draw(ctx, String(W.rpmAt(t)), 204, 3, 2, C.lcd, { shadow: '#08200a' });
-    PF.draw(ctx, 'DRUM RPM', 200, 20, 1, C.ice);
+    PF.draw(ctx, 'MOTOR RPM', 200, 20, 1, C.ice);
   }
 
   /* ---- chapter banners ------------------------------------------------ */
@@ -109,9 +108,10 @@
       ctx.globalAlpha = k * out;
 
       var w = PF.width(L.text, 1) + 6, h = 11;
-      var sx = L.px < L.x ? L.x : (L.px > L.x + w ? L.x + w : L.x + w / 2);
-      PX.line(ctx, sx, L.y + h / 2, L.px, L.py, 1, C.white);
-      PX.px(ctx, L.px - 1, L.py - 1, 2, 2, C.white);
+      var a = global.SCENE.screen(L.anchor);
+      var sx = a[0] < L.x ? L.x : (a[0] > L.x + w ? L.x + w : L.x + w / 2);
+      PX.line(ctx, sx, L.y + h / 2, a[0], a[1], 1, C.white);
+      PX.px(ctx, a[0] - 1, a[1] - 1, 2, 2, C.white);
       PX.frame(ctx, L.x, L.y, w, h, 1, 1, '#f7f5ea', C.navy);
       PF.draw(ctx, L.text, L.x + 3, L.y + 2, 1, '#231a12');
       ctx.globalAlpha = 1;
@@ -154,7 +154,6 @@
     labels(ctx, t);
     faster(ctx, t);
     finale(ctx, t);
-    PF.draw(ctx, HANDLE, 4, 374, 1, C.purple, { shadow: 'rgba(0,0,0,0.5)' });
   }
 
   global.HUD = { draw: draw };

@@ -3,6 +3,8 @@
 (function (global) {
   'use strict';
 
+  var PI = Math.PI;
+
   var C = {
     navy: '#09112d', navyL: '#1b1a33', navyD: '#2b2a3f', slate: '#4a4c6b',
     steel: '#697194', steelL: '#90a6d1', steelD: '#636e91',
@@ -36,21 +38,18 @@
       { b0: 52, b1: 56, n: 0, lines: ['1400 RPM.', 'ONE DRUM.'], red: 0, sub: '' },
       { b0: 56, b1: 64, n: 0, lines: ['HOW DOES A', 'WASHER WORK?'], red: 1, sub: 'MOTOR: 1400 RPM IN SPIN' }
     ],
-    /* part labels: a tag on a leader line that points at the part */
+    /* part labels: a tag at (x, y) on a leader line to the 3D anchor, tracked every frame */
     labels: [
-      { b0: 13, b1: 20, text: 'DRUM', x: 16, y: 118, px: 52, py: 160 },
-      { b0: 14, b1: 20, text: 'BELT', x: 14, y: 296, px: 150, py: 291 },
-      { b0: 15, b1: 20, text: 'PULLEY', x: 178, y: 344, px: 219, py: 300 },
-      { b0: 21, b1: 28, text: 'COIL', x: 16, y: 116, px: 112, py: 121 },
-      { b0: 22, b1: 28, text: 'MAGNET', x: 170, y: 268, px: 140, py: 214 },
-      { b0: 29, b1: 36, text: 'DRUM', x: 10, y: 150, px: 52, py: 190 },
-      { b0: 30, b1: 36, text: 'PULLEY', x: 96, y: 246, px: 135, py: 228 },
-      { b0: 31, b1: 36, text: 'MOTOR', x: 180, y: 150, px: 210, py: 190 }
+      { b0: 13, b1: 20, text: 'DRUM', x: 6, y: 96, anchor: 'drum' },
+      { b0: 14, b1: 20, text: 'BELT', x: 6, y: 300, anchor: 'belt' },
+      { b0: 15, b1: 20, text: 'PULLEY', x: 196, y: 330, anchor: 'pulley' },
+      { b0: 21, b1: 28, text: 'COIL', x: 6, y: 150, anchor: 'coil' },
+      { b0: 22, b1: 28, text: 'MAGNET', x: 170, y: 250, anchor: 'magnet' },
+      { b0: 29, b1: 36, text: 'DRUM', x: 6, y: 150, anchor: 'drum' },
+      { b0: 30, b1: 36, text: 'PULLEY', x: 196, y: 300, anchor: 'pulley' },
+      { b0: 31, b1: 36, text: 'MOTOR', x: 170, y: 380, anchor: 'motor' }
     ]
   };
-
-  var DT = 1 / 120;
-  var N = Math.ceil(TL.dur / DT) + 3;
 
   function slowAt(t) {
     var b = t / BEAT, v = 1;
@@ -58,22 +57,23 @@
     return v;
   }
 
-  /* Integrated rotation, so the angle never jumps when the slow factor steps.
-     At real speed the drum turns 2 revolutions a second. */
-  var ANG = new Float32Array(N);
-  (function () {
-    var acc = 0;
-    for (var i = 1; i < N; i++) {
-      acc += (4 * Math.PI / slowAt(i * DT)) * DT;
-      ANG[i] = acc;
-    }
-  })();
+  /* The motor shaft turns at 1400 RPM at real speed; each slow-down step divides its
+     rate. The drum turns 2/9 as fast as the motor (pulley radius 0.2, drum 0.9). The
+     last 8 s run at real speed, with a rate set so the reel ends on a whole number of
+     turns: the last frame matches the first. */
+  var OMEGA = 2 * PI * 1400 / 60;
+  var DT = 1 / 120;
+  var NT = Math.round(24 / DT) + 1;
+  var MA = new Float64Array(NT);
+  var acc = 0;
+  for (var i = 1; i < NT; i++) { acc += OMEGA / slowAt(i * DT) * DT; MA[i] = acc; }
+  var TURN = 2 * PI * 9;
+  var TARGET = TURN * Math.round((acc + OMEGA * 8) / TURN);
+  var RHO = (TARGET - acc) / 8;
 
   function angleAt(t) {
-    var i = Math.round(t / DT);
-    if (i < 0) i = 0;
-    if (i >= N) i = N - 1;
-    return ANG[i];
+    if (t <= 24) return MA[Math.max(0, Math.min(NT - 1, Math.round(t / DT)))];
+    return acc + RHO * (t - 24);
   }
 
   function rpmAt(t) {
