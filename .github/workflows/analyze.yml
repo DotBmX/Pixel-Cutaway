@@ -28,8 +28,11 @@ jobs:
             name="${pair%%:*}"
             url="${pair#*:}"
             [ -z "$url" ] && continue
-            curl -fL --retry 3 -o "reference/$name.mp4" "$url"
-            fetched=$((fetched + 1))
+            if curl -fL --retry 3 -o "reference/$name.mp4" "$url"; then
+              fetched=$((fetched + 1))
+            else
+              echo "::warning::could not fetch $name (bad or expired link?)"
+            fi
           done
           if [ "$fetched" -eq 0 ]; then
             echo "No REFERENCE_*_URL secrets are set"
