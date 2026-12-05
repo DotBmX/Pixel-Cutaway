@@ -1,174 +1,102 @@
-/* The overlay on the 270x480 grid, in the reference reels' style: a red speed badge
-   top-left, a yellow counter top-right, black ribbon chapter titles with a red sub
-   badge, black part tags on leader lines, x2 stickers, blur streaks, and the
-   REAL SPEED stamp. */
+/* Restrained pixel HUD and short chapter cards, matching the reference's dark
+   mechanic-label language without covering the engine model. */
 (function (global) {
   'use strict';
+  var C = global.WORLD.C, PF = global.PF, PX = global.PX;
+  var W = 540, H = 960, CX = 270;
 
-  var PF = global.PF, PX = global.PX;
-  var W = global.WORLD, C = W.C, TL = W.TL, BEAT = W.BEAT;
-  var CX = 135, Wd = 270, H = 480;
-
-  /* ---- top row: red speed badge left, yellow counter right ------------- */
-  function row1(ctx, t) {
-    var label = W.slowLabel(t);
-    var age = W.fasterAge(t);
-    var blank = age >= 0 && age < 0.1;
-    var bw = PF.width(label, 1) + 10;
-    if (!blank) {
-      PX.frame(ctx, 6, 4, bw, 15, 2, 1, C.badge, C.ink);
-      PF.draw(ctx, label, 11, 8, 1, C.cream);
-    }
-    var rpm = String(W.drumRpm(t));
-    var cw = PF.width(rpm, 2) + 12;
-    PX.frame(ctx, Wd - 6 - cw, 4, cw, 19, 2, 1, C.gold, C.ink);
-    PF.draw(ctx, rpm, Wd - 6 - cw / 2, 9, 2, C.ink, { align: 'center' });
-    PF.draw(ctx, 'DRUM RPM', Wd - 6, 25, 1, C.cream, { align: 'right' });
+  function panel(ctx, x, y, w, h, fill) {
+    PX.px(ctx, x, y, w, h, C.ink);
+    PX.px(ctx, x + 2, y + 2, w - 4, h - 4, fill || '#17112d');
+    PX.px(ctx, x + 2, y + 2, w - 4, 2, '#49305f');
   }
-
-  /* ---- chapter ribbons: black bar, yellow caps, red sub badge ---------- */
-  function banner(ctx, t) {
-    var b = t / BEAT;
-    for (var i = 0; i < TL.banners.length; i++) {
-      var B = TL.banners[i];
-      if (b < B.b0 || b > B.b1) continue;
-      var el = (b - B.b0) * BEAT;
-      var k = B.b0 === 0 ? 1 : W.easeOut(el / 0.3);
-      var out = B.b1 >= 64 ? 1 : Math.min(1, (B.b1 - b) * BEAT / 0.3);
-      var shown = B.b0 === 0 ? 999 : Math.floor(el * 40);
-      var sc = B.big ? 3 : 2;
-
-      var lh = sc * 7 + 3, tw = 0;
-      for (var j = 0; j < B.lines.length; j++) tw = Math.max(tw, PF.width(B.lines[j], sc));
-      var pw = tw + 16, ph = B.lines.length * lh + 8;
-      var px0 = CX - pw / 2, py = B.big ? 118 : 52 + (1 - k) * 5 - (1 - out) * 5;
-
-      ctx.globalAlpha = k * out;
-      PX.px(ctx, px0, py, pw, ph, C.ink);
-      PX.px(ctx, px0, py, pw, 1, C.ink3);
-      PX.px(ctx, px0, py + ph - 1, pw, 1, C.ink3);
-
-      var used = 0;
-      for (var l = 0; l < B.lines.length; l++) {
-        var s2 = B.lines[l];
-        var vis = Math.max(0, Math.min(s2.length, shown - used));
-        used += s2.length;
-        PF.draw(ctx, s2.slice(0, vis), CX - PF.width(s2, sc) / 2, py + 4 + l * lh, sc, C.yellow);
+  function drawTop(ctx, t, s) {
+    panel(ctx, 16, 16, 172, 30);
+    PF.draw(ctx, 'FOUR-STROKE ENGINE', 26, 25, 2, C.cream);
+    panel(ctx, 392, 16, 132, 30, '#4b273d');
+    var rpm = String(global.WORLD.rpmAt(t));
+    PF.draw(ctx, rpm + ' RPM', 458, 25, 2, C.goldL, { align: 'center' });
+    if (s.kind !== 'intro' && s.kind !== 'outro') {
+      PF.draw(ctx, 'SLOW-MOTION', 20, 58, 1, '#d8c2d2');
+      PF.draw(ctx, '129 BPM', 520, 58, 1, '#d8c2d2', { align: 'right' });
+    }
+  }
+  function drawTitle(ctx, t, s) {
+    if (s.kind === 'engine' && t > s.start + 0.95 && t < s.end - 0.45 && s.title[0] === 'FOUR PISTONS. ONE CRANK.') return;
+    var intro = s.kind === 'intro' || s.kind === 'outro';
+    var scale = intro ? 4 : 3;
+    var lines = s.title;
+    var widths = lines.map(function (line) { return PF.width(line, scale); });
+    var w = Math.max.apply(Math, widths) + (intro ? 32 : 28);
+    var h = lines.length * (7 * scale + 8) + (s.sub ? 34 : 18);
+    var x = Math.round((CX - w / 2));
+    var y = intro ? 86 : 104;
+    if (intro && s.kind === 'outro') y = 96;
+    panel(ctx, x, y, w, h, C.ink);
+    var lh = 7 * scale + 8;
+    for (var i = 0; i < lines.length; i++) {
+      PF.draw(ctx, lines[i], CX, y + 12 + i * lh, scale, C.goldL, { align: 'center' });
+    }
+    if (s.sub) {
+      var subY = y + 12 + lines.length * lh;
+      var sw = PF.width(s.sub, 2) + 26;
+      panel(ctx, CX - sw / 2, subY, sw, 24, '#8b3f45');
+      PF.draw(ctx, s.sub, CX, subY + 8, 2, C.cream, { align: 'center' });
+    }
+    if (intro) {
+      PX.px(ctx, x + 4, y + h - 5, w - 8, 3, C.coral);
+      PX.px(ctx, x + 4, y + h - 2, w - 8, 2, C.gold);
+    }
+  }
+  function drawPart(ctx, t, s) {
+    if (s.kind === 'intro' || s.kind === 'outro' || t < 4.0) return;
+    var key, text, x, y;
+    if (s.kind === 'close') { key = 'cam'; text = 'CAMSHAFT'; x = 26; y = 500; }
+    else if (s.kind === 'intake') { key = 'intake'; text = 'INTAKE VALVE'; x = 24; y = 450; }
+    else if (s.kind === 'compress') { key = 'piston'; text = 'PISTON'; x = 394; y = 466; }
+    else if (s.kind === 'power') { key = 'spark'; text = 'SPARK PLUG'; x = 388; y = 394; }
+    else if (s.kind === 'exhaust') { key = 'exhaust'; text = 'EXHAUST'; x = 25; y = 495; }
+    else { key = 'crank'; text = 'CRANKSHAFT'; x = 24; y = 700; }
+    var a = global.SCENE.screen(key);
+    var tw = PF.width(text, 2) + 18, th = 27;
+    var fromX = a[0] < x ? x : (a[0] > x + tw ? x + tw : x + tw / 2);
+    PX.line(ctx, fromX, y + 14, a[0], a[1], 2, '#e8d9ad');
+    PX.disc(ctx, a[0], a[1], 5, C.goldL);
+    panel(ctx, x, y, tw, th, '#17112d');
+    PF.draw(ctx, text, x + 10, y + 9, 2, C.goldL);
+  }
+  function drawBeat(ctx, t, s) {
+    if (s.kind === 'intro' || s.kind === 'outro') return;
+    var age = t - s.start;
+    if (age < 0.22) {
+      var alpha = 1 - age / 0.22;
+      ctx.globalAlpha = alpha;
+      for (var i = 0; i < 4; i++) {
+        var y = 104 + i * 188;
+        PX.px(ctx, 0, y, W, 2, C.cream);
       }
-
-      if (B.sub) {
-        var sw = PF.width(B.sub, 1) + 10;
-        PX.frame(ctx, CX - sw / 2, py + ph + 4, sw, 13, 2, 1, C.badge, C.ink);
-        PF.draw(ctx, B.sub, CX - PF.width(B.sub, 1) / 2, py + ph + 8, 1, C.cream);
-      }
       ctx.globalAlpha = 1;
     }
-  }
-
-  /* ---- part tags: black chip, yellow text, leader line ----------------- */
-  function labels(ctx, t) {
-    var b = t / BEAT;
-    for (var i = 0; i < TL.labels.length; i++) {
-      var L = TL.labels[i];
-      if (b < L.b0 || b > L.b1) continue;
-      var k = W.easeOut((b - L.b0) * BEAT / 0.3);
-      var out = Math.min(1, (L.b1 - b) * BEAT / 0.25);
-      ctx.globalAlpha = k * out;
-
-      var w = PF.width(L.text, 1) + 8, h = 13;
-      var a = global.SCENE.screen(L.anchor);
-      var sx = a[0] < L.x ? L.x : (a[0] > L.x + w ? L.x + w : L.x + w / 2);
-      PX.line(ctx, sx, L.y + h / 2, a[0], a[1], 1, C.line);
-      PX.px(ctx, a[0] - 1, a[1] - 1, 3, 3, C.line);
-      PX.frame(ctx, L.x, L.y, w, h, 1, 1, C.ink, C.ink3);
-      PF.draw(ctx, L.text, L.x + 4, L.y + 3, 1, C.yellow);
-      ctx.globalAlpha = 1;
+    if (age < 0.48) {
+      panel(ctx, 438, 68, 78, 28, '#8b3f45');
+      PF.draw(ctx, 'X2', 477, 78, 2, C.cream, { align: 'center' });
     }
   }
-
-  /* ---- x2 FASTER: ring sweep, then a yellow sticker under the counter -- */
-  function faster(ctx, t) {
-    var age = W.fasterAge(t);
-    if (age < 0) return;
-    if (age < 0.3) {
-      var r = 40 + 110 * (age / 0.3);
-      ctx.globalAlpha = 1 - age / 0.3;
-      PX.ring(ctx, CX, 240, r, r - 1, C.cream);
-      ctx.globalAlpha = 1;
-    }
-    var k = Math.min(1, age / 0.12);
-    ctx.globalAlpha = k;
-    PF.draw(ctx, 'x2', Wd - 16, 40, 2, C.yellowL, { outline: C.ink });
-    ctx.globalAlpha = 1;
+  function drawBottom(ctx, t, s) {
+    if (s.kind === 'intro' || s.kind === 'outro') return;
+    panel(ctx, 16, 914, 226, 28, '#17112d');
+    PF.draw(ctx, 'FIRING ORDER 1 - 3 - 4 - 2', 25, 923, 2, '#d8c2d2');
+    panel(ctx, 416, 906, 108, 40, '#30244e');
+    PF.draw(ctx, String(global.WORLD.rpmAt(t)), 470, 911, 2, C.goldL, { align: 'center' });
+    PF.draw(ctx, 'RPM', 470, 928, 1, C.cream, { align: 'center' });
   }
-
-  /* ---- blur streaks at high speed -------------------------------------- */
-  function streaks(ctx, t) {
-    var f = W.slowAt(t);
-    if (f < 4) return;
-    var n = f >= 32 ? 16 : 9;
-    for (var i = 0; i < n; i++) {
-      var y = (i * 53 + ((t * 320) | 0)) % (H - 30) + 20;
-      var len = 24 + ((i * 31) % 46);
-      var x = ((i * 97 - t * 300) % 340) - 35;
-      ctx.globalAlpha = 0.16;
-      PX.px(ctx, x, y, len, 2, C.white);
-      ctx.globalAlpha = 1;
-    }
-  }
-
-  /* ---- bottom row: chapter tag pill left, rpm disc right --------------- */
-  function bottom(ctx, t) {
-    var b = t / BEAT, tag = 'WASHER';
-    for (var i = 0; i < TL.banners.length; i++) {
-      if (b >= TL.banners[i].b0 && b <= TL.banners[i].b1) tag = TL.banners[i].tag || tag;
-    }
-    var tw = PF.width(tag, 1) + 10;
-    PX.frame(ctx, 6, H - 22, tw, 15, 2, 1, C.ink, C.ink3);
-    PF.draw(ctx, tag, 11, H - 18, 1, C.cream);
-
-    PX.disc(ctx, Wd - 24, H - 24, 13, C.ink);
-    PX.ring(ctx, Wd - 24, H - 24, 13, 12, C.gold);
-    var rpm = String(W.drumRpm(t));
-    PF.draw(ctx, rpm, Wd - 24, H - 31, 1, C.yellow, { align: 'center' });
-    PF.draw(ctx, 'RPM', Wd - 24, H - 22, 1, C.cream, { align: 'center' });
-  }
-
-  /* ---- shake flash and the REAL SPEED stamp ---------------------------- */
-  function finale(ctx, t) {
-    var b = t / BEAT, rb = TL.realAt;
-    if (b >= 40 && b < 44) {
-      var ph = (b - 40) % 2;
-      if (ph < 0.5) {
-        ctx.globalAlpha = 1 - ph * 2;
-        PF.draw(ctx, 'SHAKE!', CX, 300, 2, C.red, { outline: C.ink, align: 'center' });
-        ctx.globalAlpha = 1;
-      }
-    }
-    if (b >= rb && b < rb + 0.2) {
-      ctx.globalAlpha = 0.9;
-      ctx.fillStyle = '#ffffff';
-      ctx.fillRect(0, 0, Wd, H);
-      ctx.globalAlpha = 1;
-    } else if (b >= rb + 0.2 && b < rb + 8) {
-      var k = W.easeOut((b - rb - 0.2) * BEAT / 0.25);
-      var text = 'REAL SPEED';
-      ctx.globalAlpha = k;
-      PF.draw(ctx, text, CX - PF.width(text, 2) / 2, 250 - (1 - k) * 8, 2, C.badge,
-        { outline: C.cream });
-      ctx.globalAlpha = 1;
-    }
-  }
-
   function draw(ctx, t) {
-    streaks(ctx, t);
-    row1(ctx, t);
-    banner(ctx, t);
-    labels(ctx, t);
-    faster(ctx, t);
-    bottom(ctx, t);
-    finale(ctx, t);
+    var s = global.WORLD.sectionAt(t);
+    drawTop(ctx, t, s);
+    drawTitle(ctx, t, s);
+    drawPart(ctx, t, s);
+    drawBeat(ctx, t, s);
+    drawBottom(ctx, t, s);
   }
-
   global.HUD = { draw: draw };
 })(window);

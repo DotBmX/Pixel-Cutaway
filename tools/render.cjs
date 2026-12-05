@@ -1,5 +1,5 @@
 /* Renders the reel frame by frame from index.html in headless Chromium, writes the
-   soundtrack, then encodes out/reel.mp4 with ffmpeg (frames are 270x480, scaled 4x
+   soundtrack, then encodes out/reel.mp4 with ffmpeg (frames are 540x960, scaled 2x
    with hard pixels to 1080x1920). Run by .github/workflows/render.yml, with
    playwright on NODE_PATH so nothing is added to the project. */
 'use strict';

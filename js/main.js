@@ -3,7 +3,7 @@
 (function () {
   'use strict';
 
-  var W = 270, H = 480, SCALE = 4;
+  var W = 540, H = 960, SCALE = 2;
 
   var off = document.createElement('canvas');
   off.width = W; off.height = H;
@@ -129,10 +129,10 @@
       var blob = new Blob(chunks, { type: type });
       var ext = type === 'video/mp4' ? 'mp4' : 'webm';
       dl.href = URL.createObjectURL(blob);
-      dl.download = 'how-does-a-washing-machine-work.' + ext;
+      dl.download = 'how-does-a-car-engine-work.' + ext;
       dl.textContent = 'Save .' + ext;
       dl.hidden = false;
-      setHint('Recorded 0:32 — tap Save .' + ext + ' to keep the file.');
+      setHint('Recorded 0:22 — tap Save .' + ext + ' to keep the file.');
     };
 
     tNow = 0;

@@ -1,343 +1,369 @@
-/* The washer as flat 2D pixel art, in the reference reels' style: chunky shapes,
-   1 px dark outlines, flat fills with simple shading bands, a persistent sunset
-   backdrop, and camera cuts and pans per chapter. Drawn at 270x480 so each pixel is
-   one 4x4 block on screen. Every frame is a pure function of t. */
+/* Original low-resolution, pixel-rendered four-cylinder engine cutaway. The model
+   is drawn as projected 3D faces into a 540x960 buffer, then enlarged with nearest
+   neighbour sampling for the final 1080x1920 reel. */
 (function (global) {
   'use strict';
 
-  var W = 270, H = 480, CX = 135, PI = Math.PI;
-  var WD = global.WORLD, C = WD.C, PX = global.PX;
-  var BEAT = WD.BEAT;
-  var O = '#191233';   /* the 1 px outline ink for machine parts */
+  var C = global.WORLD.C, PX = global.PX;
+  var TAU = Math.PI * 2;
+  var camera = { zoom: 1, x: 0, yaw: 0 };
+  var anchors = {};
+  var phaseOffset = [0, Math.PI, Math.PI, 0];
+  var centers = [-52, -17, 17, 52];
 
-  function clamp01(x) { return x < 0 ? 0 : x > 1 ? 1 : x; }
-  function ease(x) { x = clamp01(x); return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2; }
-
-  /* ---- geometry of the machine, in world pixels ----------------------- */
-  var BODY = { x: 62, y: 118, w: 146, h: 272 };       /* cabinet */
-  var DOOR = { x: 128, y: 246, r: 62 };               /* porthole */
-  var PUL = { x: 196, y: 330, r: 15 };                /* belt pulley */
-  var MOTOR = { x: 196, y: 378, w: 44, h: 34 };       /* motor box */
-
-  /* ---- camera: hard cut at each segment start, slow drift within ------ */
-  var CAM = [
-    { b0: 0, b1: 4, f0: [135, 258], f1: [132, 254], z: 1.0 },
-    { b0: 4, b1: 12, f0: [128, 246], f1: [128, 240], z: 1.3 },
-    { b0: 12, b1: 20, f0: [168, 296], f1: [172, 302], z: 1.55 },
-    { b0: 20, b1: 28, f0: [198, 372], f1: [200, 376], z: 1.9 },
-    { b0: 28, b1: 36, f0: [135, 286], f1: [137, 282], z: 0.92 },
-    { b0: 36, b1: 44, f0: [135, 256], f1: [137, 250], z: 1.05 },
-    { b0: 44, b1: 48, f0: [135, 250], f1: [135, 250], z: 1.05 },
-    { b0: 48, b1: 56, f0: [135, 250], f1: [132, 248], z: 1.0 },
-    { b0: 56, b1: 64, f0: [135, 250], f1: [86, 250], z: 1.0 }
-  ];
-  var camNow = { cx: 135, cy: 250, z: 1 };
-
-  function cameraAt(b) {
-    var g = CAM[CAM.length - 1];
-    for (var i = 0; i < CAM.length; i++) if (b < CAM[i].b1) { g = CAM[i]; break; }
-    var k = clamp01((b - g.b0) / (g.b1 - g.b0));
-    camNow.cx = g.f0[0] + (g.f1[0] - g.f0[0]) * ease(k);
-    camNow.cy = g.f0[1] + (g.f1[1] - g.f0[1]) * ease(k);
-    camNow.z = g.z;
+  function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
+  function smooth(v) { v = clamp(v, 0, 1); return v * v * (3 - 2 * v); }
+  function px(ctx, x, y, w, h, color) {
+    ctx.fillStyle = color;
+    ctx.fillRect(Math.round(x), Math.round(y), Math.max(1, Math.round(w)), Math.max(1, Math.round(h)));
   }
-
-  /* screen position, in the 270x480 pixel space, of a named part */
-  function toScreen(wx, wy) {
-    return [(wx - camNow.cx) * camNow.z + CX, (wy - camNow.cy) * camNow.z + H / 2];
+  function point(x, y, z) {
+    var xx = x - camera.x;
+    var cs = Math.cos(camera.yaw), sn = Math.sin(camera.yaw);
+    var rx = xx * cs - z * sn;
+    var rz = xx * sn + z * cs;
+    var sx = 270 + (rx * 0.91 + rz * 0.34) * camera.zoom;
+    var sy = 266 - (y * 0.98) * camera.zoom + (rz * 0.26 + rx * 0.04) * camera.zoom;
+    return [Math.round(sx * 2), Math.round(sy * 2)];
   }
-  function screen(key) {
-    var p;
-    switch (key) {
-      case 'drum': p = [DOOR.x + DOOR.r - 4, DOOR.y - DOOR.r + 6]; break;
-      case 'belt': p = [(DOOR.x + DOOR.r + PUL.x - PUL.r) / 2, (DOOR.y + PUL.y) / 2 - 18]; break;
-      case 'pulley': p = [PUL.x + PUL.r - 2, PUL.y]; break;
-      case 'coil': p = [MOTOR.x - MOTOR.w / 2 + 4, MOTOR.y - 10]; break;
-      case 'magnet': p = [MOTOR.x, MOTOR.y]; break;
-      default: p = [MOTOR.x, MOTOR.y + MOTOR.h / 2]; break;
+  function face(ctx, pts, fill, stroke, width) {
+    var p = point(pts[0][0], pts[0][1], pts[0][2]);
+    ctx.beginPath(); ctx.moveTo(p[0], p[1]);
+    for (var i = 1; i < pts.length; i++) {
+      p = point(pts[i][0], pts[i][1], pts[i][2]);
+      ctx.lineTo(p[0], p[1]);
     }
-    return toScreen(p[0], p[1]);
+    ctx.closePath();
+    ctx.fillStyle = fill; ctx.fill();
+    if (stroke !== false) {
+      ctx.strokeStyle = typeof stroke === 'string' ? stroke : C.ink;
+      ctx.lineWidth = width || 2; ctx.lineJoin = 'bevel'; ctx.stroke();
+    }
   }
-
-  /* ---- backdrop: banded sunset sky, dithered edges, sun, mountains ---- */
-  var SKY = [
-    [0, 70, C.sky0], [70, 140, C.sky1], [140, 200, C.sky2],
-    [200, 250, C.sky3], [250, 286, C.sky4], [286, 302, C.sky5]
-  ];
-
+  function line3(ctx, pts, color, width) {
+    var p = point(pts[0][0], pts[0][1], pts[0][2]);
+    ctx.beginPath(); ctx.moveTo(p[0], p[1]);
+    for (var i = 1; i < pts.length; i++) {
+      p = point(pts[i][0], pts[i][1], pts[i][2]);
+      ctx.lineTo(p[0], p[1]);
+    }
+    ctx.strokeStyle = color; ctx.lineWidth = width; ctx.lineCap = 'square'; ctx.lineJoin = 'bevel'; ctx.stroke();
+  }
+  function dot3(ctx, x, y, z, r, color) {
+    var p = point(x, y, z); PX.disc(ctx, p[0], p[1], r, C.ink);
+    PX.disc(ctx, p[0], p[1], Math.max(1, r - 1), color);
+  }
+  function cuboid(ctx, x1, x2, y1, y2, z1, z2, front, side, top, edge) {
+    var e = edge || C.ink;
+    face(ctx, [[x1,y1,z1],[x1,y2,z1],[x1,y2,z2],[x1,y1,z2]], side, e, 2);
+    face(ctx, [[x1,y2,z1],[x2,y2,z1],[x2,y2,z2],[x1,y2,z2]], top, e, 2);
+    face(ctx, [[x2,y1,z1],[x2,y2,z1],[x2,y2,z2],[x2,y1,z2]], side, e, 2);
+    face(ctx, [[x1,y1,z2],[x2,y1,z2],[x2,y2,z2],[x1,y2,z2]], front, e, 2);
+  }
+  function circleFace(ctx, x, y, z, rx, ry, color, stroke) {
+    var pts = [];
+    for (var i = 0; i < 12; i++) {
+      var a = i * TAU / 12;
+      pts.push([x + Math.cos(a) * rx, y + Math.sin(a) * ry, z]);
+    }
+    face(ctx, pts, color, stroke || C.ink, 2);
+  }
+  function tube(ctx, pts, color, w) {
+    line3(ctx, pts, C.ink, w + 5);
+    line3(ctx, pts, color, w);
+    var hi = pts.map(function (p) { return [p[0], p[1] + 1, p[2] + 1]; });
+    line3(ctx, hi, color === C.brass ? C.goldL : C.steelL, Math.max(1, w / 4));
+  }
   function drawSky(ctx, t) {
-    for (var i = 0; i < SKY.length; i++) PX.px(ctx, 0, SKY[i][0], W, SKY[i][1] - SKY[i][0], SKY[i][2]);
-    /* 2 px checker dither at every band edge */
-    for (i = 1; i < SKY.length; i++) {
-      var y = SKY[i][0];
-      for (var x = 0; x < W; x++) {
-        if ((x + y) % 2 === 0) PX.px(ctx, x, y, 1, 2, SKY[i][2]);
-        else PX.px(ctx, x, y - 2, 1, 2, SKY[i - 1][2]);
-      }
+    px(ctx, 0, 0, 540, 160, '#30244e');
+    px(ctx, 0, 160, 540, 115, '#63335f');
+    px(ctx, 0, 275, 540, 100, '#b45370');
+    px(ctx, 0, 375, 540, 120, '#e17474');
+    px(ctx, 0, 495, 540, 145, '#f6b981');
+    /* small stepped clouds and a broken, pixel-edged sun */
+    for (var i = 0; i < 7; i++) {
+      var x = (i * 103 + 35) % 540, y = 72 + (i % 3) * 44;
+      px(ctx, x, y, 22, 3, '#f6b981'); px(ctx, x + 8, y - 4, 19, 4, C.cream);
+      px(ctx, x + 31, y, 14, 3, '#e17474');
     }
-    /* stars, twinkling */
-    for (i = 0; i < 34; i++) {
-      var sx = (i * 61 + 13) % 270, sy = (i * 29 + 7) % 118 + 6;
-      var a = 0.35 + 0.4 * (0.5 + 0.5 * Math.sin(t * 2 + i));
-      if ((i * 7) % 5 < 3) {
-        ctx.globalAlpha = a;
-        PX.px(ctx, sx, sy, 1, 1, C.cream);
-        ctx.globalAlpha = 1;
-      }
+    var sunX = 390, sunY = 490;
+    PX.disc(ctx, sunX, sunY, 54, '#f9d19a');
+    px(ctx, sunX - 42, sunY + 7, 85, 3, '#e17474');
+    px(ctx, sunX - 47, sunY + 18, 94, 3, '#e17474');
+    px(ctx, sunX - 37, sunY + 30, 74, 3, '#e17474');
+    /* layered, sharply stepped mountains */
+    for (var m = 0; m < 540; m += 3) {
+      var h1 = 73 + 17 * Math.sin(m * 0.025) + 11 * Math.sin(m * 0.071 + 1.2);
+      var h2 = 38 + 13 * Math.sin(m * 0.041 + 0.8) + 7 * Math.sin(m * 0.13);
+      px(ctx, m, 640 - h1, 3, h1, '#49305f');
+      px(ctx, m, 640 - h2, 3, h2, '#30244e');
     }
-    /* low sun on the left horizon */
-    PX.disc(ctx, 52, 284, 24, 'rgba(246,185,129,0.25)');
-    PX.disc(ctx, 52, 284, 18, C.sun);
-    PX.px(ctx, 36, 280, 33, 1, 'rgba(241,220,180,0.8)');
-    /* mountains: two jagged silhouette layers */
-    for (var mx = 0; mx < W; mx++) {
-      var h1 = 26 + 10 * Math.sin(mx * 0.07) + 6 * Math.sin(mx * 0.19 + 2);
-      for (var yy = Math.round(302 - h1); yy < 302; yy += 1) PX.px(ctx, mx, yy, 1, 1, C.mtnL);
-      var h2 = 14 + 7 * Math.sin(mx * 0.13 + 1.4) + 4 * Math.sin(mx * 0.31);
-      for (yy = Math.round(302 - h2); yy < 302; yy += 1) PX.px(ctx, mx, yy, 1, 1, C.mtn);
+    /* perspective road with a sunset reflection */
+    px(ctx, 0, 640, 540, 320, '#121026');
+    face(ctx, [[205,0,0],[335,0,0],[540,0,0],[0,0,0]], '#121026', false);
+    for (var r = 0; r < 9; r++) {
+      var yy = 660 + r * r * 3;
+      px(ctx, 0, yy, 540, 2, r % 2 ? '#1b1735' : '#241941');
     }
-  }
-
-  /* ground: drawn in the world buffer, so it pans and zooms with the machine */
-  function drawGround(ctx, t) {
-    PX.px(ctx, -40, 302, W + 80, H - 302, C.ground);
-    PX.px(ctx, -40, 302, W + 80, 2, C.sky5);
-    PX.px(ctx, -40, 304, W + 80, 1, C.mtn);
-    for (var row = 0; row < 6; row++) {
-      var gy = 318 + row * 30;
-      for (var d = 0; d < 5; d++) {
-        var dx = ((d * 67 + row * 29 + t * (30 + row * 12)) % 320) - 25;
-        PX.px(ctx, dx, gy, 16, 1, row % 2 ? C.dash : C.groundD);
-      }
+    for (var lane = 0; lane < 5; lane++) {
+      var x0 = 270 + (lane - 2) * 7, x1 = 270 + (lane - 2) * 100;
+      PX.line(ctx, x0, 645, x1, 960, 2, lane % 2 ? '#3d2a63' : '#54345f');
+    }
+    for (var d = 0; d < 6; d++) {
+      var xx = ((d * 131 + t * 90) % 700) - 80;
+      var yy2 = 790 + d * 23;
+      px(ctx, xx, yy2, 36 + d * 5, 3, d % 2 ? '#f6b981' : '#a65470');
     }
   }
-
-  /* ---- the machine ----------------------------------------------------- */
-  var CLOTHES = [
-    [0.3, '#d95f4c'], [1.35, '#4f7fb8'], [2.4, '#e8b64c'],
-    [3.45, '#e8e2d0'], [4.5, '#8a4a6b'], [5.55, '#57a97b']
-  ];
-
-  function rivets(ctx, cx, cy, r0, r1, n, col) {
-    for (var i = 0; i < n; i++) {
-      var a = i / n * PI * 2;
-      PX.disc(ctx, cx + Math.cos(a) * r0, cy + Math.sin(a) * r0, r1, col);
+  function drawCar(ctx, t) {
+    var bob = Math.round(Math.sin(t * 5) * 2);
+    ctx.save(); ctx.translate(0, bob);
+    /* low, long original coupe: stepped silhouette, contrasting panels */
+    face(ctx, [[80,610,0],[108,568,0],[174,541,0],[300,538,0],[358,558,0],[430,600,0],[448,628,0],[425,650,0],[91,650,0]], '#090413', false);
+    face(ctx, [[91,606,0],[116,572,0],[179,548,0],[299,546,0],[355,565,0],[422,603,0],[436,625,0],[414,638,0],[99,638,0]], '#c44349', C.ink, 5);
+    face(ctx, [[118,573,0],[181,551,0],[294,550,0],[337,565,0],[278,572,0],[146,581,0]], '#f18b69', C.ink, 3);
+    face(ctx, [[184,555,0],[218,555,0],[216,574,0],[154,579,0]], '#9bc3d0', C.ink, 3);
+    face(ctx, [[226,555,0],[290,555,0],[326,568,0],[225,573,0]], '#9bc3d0', C.ink, 3);
+    px(ctx, 219, 555, 4, 22, C.ink); px(ctx, 290, 555, 3, 16, C.ink);
+    face(ctx, [[103,598,0],[163,587,0],[289,582,0],[400,602,0],[421,616,0],[99,620,0]], '#e17474', false);
+    px(ctx, 105, 621, 309, 5, '#f6b981');
+    px(ctx, 115, 630, 58, 5, '#f6b981'); px(ctx, 343, 630, 70, 5, '#f6b981');
+    px(ctx, 408, 594, 20, 10, C.cream); px(ctx, 88, 600, 15, 11, '#f6b981');
+    px(ctx, 292, 582, 29, 3, '#9d3b61');
+    [158, 365].forEach(function (wx) {
+      PX.disc(ctx, wx, 638, 28, C.ink); PX.disc(ctx, wx, 638, 21, '#6a566d');
+      PX.disc(ctx, wx, 638, 14, '#d5d9db'); PX.disc(ctx, wx, 638, 6, '#49305f');
+      PX.disc(ctx, wx, 638, 2, C.goldL);
+    });
+    ctx.restore();
+  }
+  function drawIntro(ctx, t, outro) {
+    drawSky(ctx, t);
+    drawCar(ctx, t);
+    /* tiny star glints and road sparks, not decorative HUD clutter */
+    for (var i = 0; i < 9; i++) {
+      var x = (i * 71 + 34) % 520, y = 100 + (i * 47) % 420;
+      px(ctx, x, y, 3, 3, i % 3 ? C.cream : C.peach);
+    }
+    if (outro) {
+      px(ctx, 24, 20, 146, 22, C.ink);
+      global.PF.draw(ctx, 'HOW IT WORKS', 34, 27, 2, C.goldL);
     }
   }
+  function drawNight(ctx, t) {
+    px(ctx, 0, 0, 540, 170, '#090413');
+    px(ctx, 0, 170, 540, 220, '#110d25');
+    px(ctx, 0, 390, 540, 220, '#17112d');
+    px(ctx, 0, 610, 540, 350, '#100d24');
+    /* pixelated ambient glow behind the metal */
+    px(ctx, 58, 186, 424, 5, '#1b1433'); px(ctx, 88, 191, 364, 6, '#20183b');
+    px(ctx, 116, 197, 308, 7, '#251b43'); px(ctx, 150, 204, 240, 6, '#2c2049');
+    for (var i = 0; i < 24; i++) {
+      var x = (i * 67 + 11) % 540, y = 40 + (i * 43) % 500;
+      if (i % 3 === 0) px(ctx, x, y, 2, 2, '#59436e');
+    }
+    px(ctx, 0, 628, 540, 3, '#49305f');
+    /* perspective hangar floor: nested bands and fine converging lines */
+    for (var row = 0; row < 11; row++) {
+      var y = 644 + row * row * 2.3;
+      px(ctx, 0, y, 540, 2, row % 2 ? '#17132f' : '#1d1737');
+    }
+    for (var j = -8; j <= 8; j++) {
+      var endX = 270 + j * 76;
+      PX.line(ctx, 270, 630, endX, 960, 1, j % 2 ? '#261b43' : '#30204a');
+    }
+    for (var k = 0; k < 7; k++) {
+      var yy = 720 + k * 36;
+      px(ctx, 0, yy, 540, 1, '#251b40');
+    }
+    /* floor dashes drift slowly to make the shot feel alive */
+    for (var d = 0; d < 12; d++) {
+      var dx = (d * 79 + t * 38) % 620 - 40;
+      px(ctx, dx, 785 + (d % 4) * 38, 26 + d % 3 * 8, 2, '#49305f');
+    }
+  }
+  function drawPlatform(ctx) {
+    PX.ellipse(ctx, 270, 805, 214, 35, '#090413');
+    PX.ellipse(ctx, 270, 795, 194, 25, '#25203a');
+    PX.ellipse(ctx, 270, 788, 174, 16, '#55536a');
+    PX.ellipse(ctx, 270, 784, 158, 9, '#b48541');
+    px(ctx, 110, 787, 320, 3, C.goldL);
+  }
+  function drawHeaders(ctx) {
+    /* exhaust and intake runners pass behind the block */
+    for (var i = 0; i < 4; i++) {
+      var x = centers[i];
+      tube(ctx, [[x,31,-25],[x + (i < 2 ? -8 : 8),22,-38],[x + (i < 2 ? -18 : 18),10,-43],[x + (i < 2 ? -20 : 20),-16,-42],[x + (i < 2 ? -28 : 28),-34,-35]], C.steelD, 8);
+      tube(ctx, [[x,55,-26],[x + (i < 2 ? -10 : 10),43,-42],[x + (i < 2 ? -23 : 23),34,-43],[x + (i < 2 ? -26 : 26),15,-38]], C.brass, 6);
+    }
+    tube(ctx, [[-76,-35,-35],[-91,-48,-35],[-91,-61,-28]], C.steel, 10);
+    tube(ctx, [[76,-35,-35],[91,-48,-35],[91,-61,-28]], C.exhaust, 10);
+  }
+  function drawValveTrain(ctx, t, crank) {
+    /* twin camshafts and lobes */
+    tube(ctx, [[-72,91,25],[72,91,25]], C.steel, 8);
+    tube(ctx, [[-72,83,31],[72,83,31]], C.brass, 5);
+    for (var i = 0; i < 4; i++) {
+      var x = centers[i], a = crank * 0.5 + i * 1.1;
+      for (var v = -1; v <= 1; v += 2) {
+        var vx = x + v * 6;
+        cuboid(ctx, vx - 2, vx + 2, 58, 78, 34, 39, '#969bb0', '#4f4d63', '#d5d9db');
+        /* visible valve spring, as a stepped coil */
+        var spring = [];
+        for (var q = 0; q < 9; q++) spring.push([vx + (q % 2 ? 3 : -3), 61 + q * 2, 42]);
+        line3(ctx, spring, C.ink, 5); line3(ctx, spring, C.steelL, 2);
+        circleFace(ctx, x + v * 7, 88 + Math.sin(a + v) * 2, 24, 4, 8, C.brass, C.ink);
+      }
+      /* plug and high-voltage lead */
+      tube(ctx, [[x,84,43],[x,96,44],[x + 5,101,36],[x + 14,99,23]], C.coral, 3);
+      cuboid(ctx, x - 3, x + 3, 77, 88, 43, 47, C.steelL, C.steelD, C.white);
+      if (i === 1) anchors.spark = point(x, 81, 48);
+    }
+  }
+  function drawEngine(ctx, t, section) {
+    var crank = t * TAU * 0.72;
+    var mode = section.kind;
+    var focused = mode === 'close' || mode === 'intake' || mode === 'compress' || mode === 'power' || mode === 'exhaust';
+    var zoom = focused ? 1.17 : 0.97;
+    if (mode === 'power') zoom = 1.23;
+    var focusX = focused ? centers[1] : 0;
+    var settle = smooth((t - section.start) / 0.45);
+    camera.zoom = 0.94 + (zoom - 0.94) * settle + Math.sin(t * 0.7) * 0.012;
+    camera.x = focusX * settle;
+    camera.yaw = 0.14 + 0.055 * Math.sin(t * 0.22);
+    drawNight(ctx, t);
+    drawPlatform(ctx);
+    anchors = {};
+    drawHeaders(ctx);
 
-  /* clothes chunks inside the drum, at radius rd, angle from the drum angle */
-  function clothes(ctx, cx, cy, rd, ang, smear) {
-    for (var i = 0; i < CLOTHES.length; i++) {
-      var a = ang + CLOTHES[i][0];
-      var x = cx + Math.cos(a) * rd, y = cy + Math.sin(a) * rd;
-      if (smear) {
-        PX.line(ctx, x - Math.cos(a) * smear, y - Math.sin(a) * smear, x, y, 3, CLOTHES[i][1]);
-      } else {
-        PX.px(ctx, x - 4, y - 4, 8, 8, CLOTHES[i][1]);
-        PX.px(ctx, x - 4, y - 4, 8, 2, 'rgba(13,11,32,0.25)');
+    /* cast block and deep engine side */
+    cuboid(ctx, -82, 82, -44, 42, -29, 29, '#30244e', '#201b36', '#49305f');
+    /* transmission flange, sump and bolts */
+    cuboid(ctx, -75, 75, -70, -43, -34, 31, '#563438', '#382738', '#b48541');
+    cuboid(ctx, -68, 68, -91, -70, -27, 25, '#9d7845', '#563438', '#d7b157');
+    px(ctx, 134, 760, 274, 4, '#e0b35b');
+    for (var b = 0; b < 8; b++) {
+      var bx = -70 + b * 20;
+      dot3(ctx, bx, -55, 34, 3, C.goldL);
+    }
+
+    /* four deep cylinder bores and their reciprocating pistons */
+    for (var i = 0; i < 4; i++) {
+      var x = centers[i], a = crank + phaseOffset[i];
+      cuboid(ctx, x - 13, x + 13, -8, 70, 30, 37, '#4b4c62', '#2b2940', '#8991a9');
+      cuboid(ctx, x - 9, x + 9, -3, 65, 38, 40, '#111024', '#080714', '#34334c', '#090413');
+      /* bore wall highlight and alternating vertical machining marks */
+      tube(ctx, [[x - 7,-1,41],[x - 7,62,41]], '#717a92', 2);
+      for (var m = 0; m < 4; m++) px(ctx, point(x - 5 + m * 3, -1, 41)[0], point(x - 5 + m * 3, -1, 41)[1], 1, 18, '#29263d');
+      var py = 22 + Math.sin(a) * 26;
+      cuboid(ctx, x - 8, x + 8, py - 10, py + 8, 41, 45, '#aeb6c7', '#5a637b', '#e2d8c0');
+      face(ctx, [[x - 7,py + 8,45],[x + 7,py + 8,45],[x + 5,py + 11,44],[x - 5,py + 11,44]], C.steelL, C.ink, 1);
+      px(ctx, point(x - 7, py + 2, 46)[0], point(x - 7, py + 2, 46)[1], 24, 2, '#f9efc5');
+
+      var pinX = x + Math.cos(a) * 13;
+      var pinY = -58 + Math.sin(a) * 13;
+      tube(ctx, [[x,py - 10,46],[x,pinY + 14,46],[pinX,pinY,46]], C.brass, 7);
+      circleFace(ctx, pinX, pinY, 48, 6, 7, C.gold, C.ink);
+      dot3(ctx, x, py - 10, 47, 5, C.steelL);
+
+      /* intake charge pixels move into the active bore */
+      if (mode === 'intake' && i === 1) {
+        for (var q = 0; q < 7; q++) {
+          var fy = 47 - ((t * 34 + q * 11) % 50);
+          var fx = x + ((q * 9) % 13) - 6;
+          var fp = point(fx, fy, 43);
+          px(ctx, fp[0], fp[1], 4, 4, q % 2 ? C.blue : C.coral);
+        }
+      }
+      if (mode === 'power' && i === 1) {
+        for (var sp = 0; sp < 7; sp++) {
+          var sa = t * 22 + sp * TAU / 7;
+          var spt = point(x + Math.cos(sa) * 10, py + Math.sin(sa) * 12, 48);
+          px(ctx, spt[0], spt[1], 5, 5, sp % 2 ? C.goldL : C.white);
+        }
+      }
+      if (i === 1) {
+        anchors.piston = point(x + 12, py + 5, 47);
+        anchors.intake = point(x - 9, 62, 43);
+        anchors.spark = point(x, 82, 48);
       }
     }
-  }
 
-  /* drum: steel circle with a hole grid, clothes and a lip */
-  function drum(ctx, cx, cy, r, ang, smear, alpha) {
-    ctx.globalAlpha = alpha === undefined ? 1 : alpha;
-    PX.disc(ctx, cx, cy, r, O);
-    PX.disc(ctx, cx, cy, r - 1, C.steel);
-    PX.disc(ctx, cx, cy, r - 3, C.steelD);
-    /* hole grid, static; the clothes rotate under it */
-    for (var hy = -3; hy <= 3; hy++) {
-      for (var hx = -3; hx <= 3; hx++) {
-        var hx2 = hx * 9, hy2 = hy * 9;
-        if (hx2 * hx2 + hy2 * hy2 < (r - 8) * (r - 8) && (hx + hy) % 2 === 0) {
-          PX.px(ctx, cx + hx2, cy + hy2, 2, 2, C.steel);
+    /* main crankshaft and rotating counterweights */
+    tube(ctx, [[-92,-59,40],[92,-59,40]], C.steel, 9);
+    for (var c = 0; c < 4; c++) {
+      var cx = centers[c], ca = crank + phaseOffset[c];
+      var offX = Math.cos(ca) * 13, offY = Math.sin(ca) * 13;
+      cuboid(ctx, cx - 9, cx + 9, -69, -47, 36, 44, '#5b6178', '#33364f', '#c5bdad');
+      face(ctx, [[cx - 4,-59,45],[cx + 5,-59,45],[cx + offX + 4,-59 + offY,45],[cx + offX - 4,-59 + offY,45]], '#d7b157', C.ink, 2);
+      circleFace(ctx, cx + offX, -59 + offY, 47, 8, 8, C.steelL, C.ink);
+      dot3(ctx, cx + offX, -59 + offY, 49, 3, C.brass);
+    }
+    anchors.crank = point(78, -58, 49);
+
+    /* head deck, cam bridge, twin camshafts and firing plugs */
+    cuboid(ctx, -84, 84, 43, 72, -31, 34, '#49305f', '#29213e', '#8b502e');
+    drawValveTrain(ctx, t, crank);
+    /* coral cam cover at the rear, ribbed and bolted */
+    cuboid(ctx, -78, 78, 100, 119, -23, 8, '#c94a4a', '#7e3442', '#f18b69');
+    for (var rib = 0; rib < 8; rib++) {
+      var rx = -68 + rib * 19;
+      tube(ctx, [[rx,104,11],[rx,114,11]], '#f6b981', 2);
+    }
+    for (var bolt = 0; bolt < 8; bolt++) dot3(ctx, -69 + bolt * 19.5, 101, 10, 3, C.cream);
+    /* front block ribs, casting seams and readable tiny fasteners */
+    for (var seam = 0; seam < 5; seam++) {
+      var sx = -74 + seam * 36;
+      tube(ctx, [[sx,-38,31],[sx,-27,31]], '#6b5871', 2);
+    }
+    for (var bx2 = 0; bx2 < 10; bx2++) dot3(ctx, -73 + bx2 * 16, 36, 33, 2, C.goldL);
+
+    anchors.cam = point(46, 91, 30);
+    anchors.exhaust = point(88, -29, -34);
+    anchors.block = point(-72, 2, 33);
+
+    /* active stroke: visible airflow, compression marks, ignition or exhaust */
+    var active = mode === 'intake' || mode === 'compress' || mode === 'power' || mode === 'exhaust';
+    if (active) {
+      var ap = point(centers[1], 31, 51);
+      if (mode === 'compress') {
+        for (var cc = 0; cc < 5; cc++) {
+          var yy = ap[1] - 24 + cc * 12;
+          PX.line(ctx, ap[0] - 23 + cc * 3, yy, ap[0] + 22 - cc * 3, yy, 2, C.goldL);
+        }
+      }
+      if (mode === 'power') {
+        PX.disc(ctx, ap[0], ap[1] - 12, 37, 'rgba(241,139,105,0.22)');
+        PX.disc(ctx, ap[0], ap[1] - 12, 22, 'rgba(254,208,71,0.22)');
+        for (var ray = 0; ray < 8; ray++) {
+          var ang = ray * TAU / 8 + t * 3;
+          PX.line(ctx, ap[0], ap[1] - 12, ap[0] + Math.cos(ang) * 31, ap[1] - 12 + Math.sin(ang) * 31, 2, ray % 2 ? C.goldL : C.white);
+        }
+      }
+      if (mode === 'exhaust') {
+        for (var g = 0; g < 6; g++) {
+          var gp = point(centers[1] + 10 + Math.sin(t * 5 + g) * 7, 39 - ((t * 28 + g * 13) % 46), 45);
+          px(ctx, gp[0], gp[1], 4, 6, g % 2 ? '#f6b981' : '#a96c77');
         }
       }
     }
-    clothes(ctx, cx, cy, r * 0.55, ang, smear);
-    /* rim light */
-    PX.arcRing(ctx, cx, cy, r - 1, r - 4, PI * 1.05, PI * 1.7, C.steelL);
-    ctx.globalAlpha = 1;
   }
-
-  /* belt: two tangent lines and the wrap arcs around drum and pulley */
-  function belt(ctx, c1, r1, c2, r2) {
-    var dx = c2[0] - c1[0], dy = c2[1] - c1[1];
-    var d = Math.hypot(dx, dy);
-    var beta = Math.atan2(dy, dx);
-    var phi = Math.acos(Math.max(-1, Math.min(1, (r1 - r2) / d)));
-    for (var s = 0; s < 2; s++) {
-      var a = beta + (s ? -phi : phi);
-      var p1 = [c1[0] + Math.cos(a) * r1, c1[1] + Math.sin(a) * r1];
-      var p2 = [c2[0] + Math.cos(a) * r2, c2[1] + Math.sin(a) * r2];
-      PX.line(ctx, p1[0], p1[1], p2[0], p2[1], 3, C.belt);
-      PX.line(ctx, p1[0], p1[1] - 1, p2[0], p2[1] - 1, 1, C.beltL);
-    }
-    /* the belt wraps the far side of the drum and the near side of the pulley */
-    var span = PI * 2 - 2 * phi;
-    PX.arcRing(ctx, c1[0], c1[1], r1 + 2, r1 - 1, beta + phi, span, C.belt);
-    PX.arcRing(ctx, c2[0], c2[1], r2 + 2, r2 - 1, beta - phi, 2 * phi, C.belt);
+  function setCamera(t) {
+    var s = global.WORLD.sectionAt(t);
+    if (s.kind === 'intro' || s.kind === 'outro') { camera.zoom = 1; return s; }
+    return s;
   }
-
-  function pulley(ctx, x, y, r, ang) {
-    PX.disc(ctx, x, y, r, O);
-    PX.disc(ctx, x, y, r - 1, C.navyL);
-    for (var k = 0; k < 3; k++) {
-      var a = ang + k * PI / 3;
-      PX.line(ctx, x - Math.cos(a) * (r - 3), y - Math.sin(a) * (r - 3),
-        x + Math.cos(a) * (r - 3), y + Math.sin(a) * (r - 3), 2, C.cream);
-    }
-    PX.disc(ctx, x, y, 2, C.gold);
-  }
-
-  /* motor: navy box; open face shows copper coils and the spinning rotor */
-  var rotorSprite = PX.sprite(26, 26, function (c) {
-    PX.disc(c, 13, 13, 12, O);
-    PX.disc(c, 13, 13, 11, C.navyD);
-    PX.px(c, 8, 2, 10, 9, C.red);
-    PX.px(c, 8, 15, 10, 9, C.blue);
-    PX.px(c, 8, 2, 10, 1, C.redD);
-    PX.px(c, 8, 23, 10, 1, '#2a4a6e');
-    PX.disc(c, 13, 13, 3, C.cream);
-    PX.px(c, 13, 10, 1, 7, C.bodyO);
-  });
-
-  function motor(ctx, x, y, w, h, ang, open) {
-    PX.rrect(ctx, x - w / 2, y - h / 2, w, h, 4, O);
-    PX.rrect(ctx, x - w / 2 + 1, y - h / 2 + 1, w - 2, h - 2, 3, C.navyL);
-    if (open) {
-      PX.rrect(ctx, x - w / 2 + 3, y - h / 2 + 3, w - 6, h - 6, 2, C.navyD);
-      /* four copper coils around the rotor */
-      PX.px(ctx, x - 9, y - h / 2 + 4, 18, 6, C.copper);
-      PX.px(ctx, x - 9, y - h / 2 + 4, 18, 2, C.copperL);
-      PX.px(ctx, x - 9, y + h / 2 - 10, 18, 6, C.copper);
-      PX.px(ctx, x - 9, y + h / 2 - 6, 18, 2, C.copperD);
-      PX.px(ctx, x - w / 2 + 4, y - 8, 6, 16, C.copper);
-      PX.px(ctx, x - w / 2 + 4, y - 8, 2, 16, C.copperL);
-      PX.px(ctx, x + w / 2 - 10, y - 8, 6, 16, C.copper);
-      PX.px(ctx, x + w / 2 - 6, y - 8, 2, 16, C.copperD);
-      PX.blitRot(ctx, rotorSprite, x, y, ang, 1, 1);
-    } else {
-      /* vents on the closed body */
-      for (var i = 0; i < 3; i++) PX.px(ctx, x - w / 2 + 6, y - 6 + i * 5, w - 12, 1, C.ink3);
-    }
-  }
-
-  /* cabinet: cream body, orange control panel with knob and buttons, porthole */
-  function cabinetSolid(ctx, ang, smear) {
-    var B = BODY;
-    PX.rrect(ctx, B.x, B.y, B.w, B.h, 10, O);
-    PX.rrect(ctx, B.x + 1, B.y + 1, B.w - 2, B.h - 2, 9, C.body);
-    PX.px(ctx, B.x + B.w - 10, B.y + 3, 7, B.h - 6, C.bodyD);
-    PX.px(ctx, B.x + B.w - 3, B.y + 8, 2, B.h - 16, C.bodyO);
-    /* feet */
-    PX.px(ctx, B.x + 14, B.y + B.h, 20, 4, O);
-    PX.px(ctx, B.x + B.w - 34, B.y + B.h, 20, 4, O);
-    /* control panel */
-    PX.px(ctx, B.x + 2, B.y + 6, B.w - 4, 26, C.orange);
-    PX.px(ctx, B.x + 2, B.y + 6, B.w - 4, 2, C.orangeL);
-    PX.px(ctx, B.x + 2, B.y + 30, B.w - 4, 2, C.orangeD);
-    PX.disc(ctx, B.x + 22, B.y + 19, 8, O);
-    PX.disc(ctx, B.x + 22, B.y + 19, 7, C.cream);
-    PX.px(ctx, B.x + 21, B.y + 12, 2, 7, C.navy);
-    for (var i = 0; i < 3; i++) PX.px(ctx, B.x + 40 + i * 12, B.y + 14, 7, 10, C.cream);
-    PX.px(ctx, B.x + 92, B.y + 12, 34, 14, C.navyD);
-    PX.px(ctx, B.x + 93, B.y + 13, 32, 12, C.ink);
-    /* the glass door: drum visible behind the glass */
-    var D = DOOR;
-    PX.disc(ctx, D.x, D.y, D.r + 8, O);
-    PX.disc(ctx, D.x, D.y, D.r + 7, C.orange);
-    PX.disc(ctx, D.x, D.y, D.r, C.steelD);
-    rivets(ctx, D.x, D.y, D.r + 4, 1, 10, C.cream);
-    drum(ctx, D.x, D.y, D.r - 8, ang, smear, 0.9);
-    PX.disc(ctx, D.x - 14, D.y - 16, 10, 'rgba(253,246,227,0.14)');
-  }
-
-  /* cutaway: outline shell only, drum fully visible, drive train exposed */
-  function cabinetOpen(ctx, ang, smear, spread) {
-    var B = BODY, s = spread;
-    /* shell outline, pushed back when exploded */
-    PX.rrect(ctx, B.x - s * 8, B.y + s * 6, B.w + s * 16, B.h - s * 6, 10, O);
-    if (s < 0.4) {
-      PX.rrect(ctx, B.x - s * 8 + 1, B.y + s * 6 + 1, B.w + s * 16 - 2, B.h - s * 6 - 2, 9, C.bodyD);
-    }
-    PX.px(ctx, B.x - s * 8 + 14, B.y + B.h + s * 6, 20, 4, O);
-    PX.px(ctx, B.x + B.w - 34 + s * 8, B.y + B.h + s * 6, 20, 4, O);
-    /* control panel stays on the shell */
-    PX.px(ctx, B.x - s * 8 + 2, B.y + 6, B.w - 4 + s * 16, 24, C.orange);
-    PX.px(ctx, B.x - s * 8 + 2, B.y + 6, B.w - 4 + s * 16, 2, C.orangeL);
-    PX.disc(ctx, B.x + 22 - s * 8, B.y + 18, 8, O);
-    PX.disc(ctx, B.x + 22 - s * 8, B.y + 18, 7, C.cream);
-  }
-
-  /* ---- world buffer: machine and ground at 1:1 pixel scale, so the camera
-     zoom composites with nearest-neighbour and stays hard-edged ---------- */
-  var worldCv = document.createElement('canvas');
-  worldCv.width = W; worldCv.height = H;
-  var wctx = worldCv.getContext('2d', { willReadFrequently: true });
-
   function draw(ctx, t) {
-    var b = t / BEAT;
-    var M = WD.angleAt(t);
-    var dAng = M * 2 / 9;
-    var slow = WD.slowAt(t);
-    cameraAt(b);
-
-    /* exploded spread, 28-36 */
-    var s = 0;
-    if (b >= 28 && b < 29) s = ease(b - 28);
-    else if (b >= 29 && b < 35) s = 1;
-    else if (b >= 35 && b < 36) s = 1 - ease(b - 35);
-
-    /* uneven-load shake, 40-44 */
-    var jig = (b >= 40 && b < 44) ? Math.sin((b - 40) * PI * 2 * 2) * 3 * Math.exp(-(b - 40) * 0.7) : 0;
-
-    /* chapter state */
-    var solid = b < 4 || b >= 48;
-    var exploded = s > 0;
-    var motorOnly = b >= 20 && b < 28;
-
-    drawSky(ctx, t);
-
-    wctx.setTransform(1, 0, 0, 1, 0, 0);
-    wctx.globalAlpha = 1;
-    wctx.clearRect(0, 0, W, H);
-    drawGround(wctx, t);
-
-    var smear = slow <= 2 ? Math.min(14, 260 / slow / 18) : 0;
-
-    if (solid) {
-      cabinetSolid(wctx, dAng, smear);
-    } else if (motorOnly) {
-      motor(wctx, MOTOR.x, MOTOR.y, MOTOR.w, MOTOR.h, M, true);
-    } else {
-      cabinetOpen(wctx, dAng, smear, s);
-      var dx = -34 * s, dy = -26 * s;                 /* drum drifts up-left */
-      var px2 = 30 * s, py2 = 8 * s;                 /* pulley drifts right */
-      var mx2 = 22 * s, my2 = 26 * s;                /* motor drifts down-right */
-      drum(wctx, DOOR.x + dx, DOOR.y + dy, DOOR.r - 8, dAng, smear);
-      if (!exploded) belt(wctx, [DOOR.x, DOOR.y], DOOR.r - 8, [PUL.x, PUL.y], PUL.r);
-      pulley(wctx, PUL.x + px2, PUL.y + py2, PUL.r, M);
-      motor(wctx, MOTOR.x + mx2, MOTOR.y + my2, MOTOR.w, MOTOR.h, M, b >= 20);
-    }
-
-    /* sparks off the drum while it shakes */
-    if (b >= 40 && b < 44) {
-      var e = (b - 40) * BEAT;
-      for (var i = 0; i < 10; i++) {
-        var p = (e * 2.2 + i / 10) % 1;
-        PX.px(wctx, 70 + i * 15, 380 - p * 60, 2, 2, i % 2 ? C.gold : C.cream);
-      }
-    }
-
-    ctx.save();
-    ctx.translate(CX, H / 2);
-    ctx.scale(camNow.z, camNow.z);
-    ctx.translate(-camNow.cx + jig, -camNow.cy + jig * 0.6);
-    ctx.imageSmoothingEnabled = false;
-    ctx.drawImage(worldCv, 0, 0);
-    ctx.restore();
+    var s = setCamera(t);
+    if (s.kind === 'intro' || s.kind === 'outro') drawIntro(ctx, t, s.kind === 'outro');
+    else drawEngine(ctx, t, s);
   }
 
-  global.SCENE = { draw: draw, screen: screen };
+  global.SCENE = {
+    draw: draw,
+    screen: function (key) {
+      var p = anchors[key] || point(0, 0, 40);
+      return p;
+    }
+  };
 })(window);
