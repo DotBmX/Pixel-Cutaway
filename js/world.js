@@ -1,18 +1,29 @@
 /* Palette and timeline, in beats on a 120 BPM grid (one beat = 0.5 s). Everything
-   is a pure function of t, so the in-page recorder makes the same reel every time. */
+   is a pure function of t, so the in-page recorder makes the same reel every time.
+   The palette is matched to the reference pixel reels: indigo night sky up top,
+   pink-peach sunset at the horizon, dark indigo ground, cream and orange machine. */
 (function (global) {
   'use strict';
 
   var PI = Math.PI;
 
   var C = {
-    navy: '#09112d', navyL: '#1b1a33', navyD: '#2b2a3f', slate: '#4a4c6b',
-    steel: '#697194', steelL: '#90a6d1', steelD: '#636e91',
-    yellow: '#fcc121', yellowL: '#fcdb61', cream: '#fef5dd',
-    red: '#c45244', redD: '#7a2a1e', blue: '#5688b3', ice: '#c0d7dc',
-    lcd: '#8ff0c9', lcdD: '#0c3a26', purple: '#7d74a8', white: '#ffffff',
-    water: '#1b3f86', copper: '#d68a4a', copperD: '#8f5a2e', copperL: '#f5b57a',
-    ghost: '#2a3054', ghostL: '#39406e'
+    ink: '#0d0b20', ink2: '#191233', ink3: '#31214f',
+    sky0: '#0d0b20', sky1: '#231941', sky2: '#472a5e', sky3: '#9a5692',
+    sky4: '#e17474', sky5: '#f6b981', sun: '#f9efc5',
+    mtn: '#1a1437', mtnL: '#241a44',
+    ground: '#2a1f47', groundD: '#14102b', dash: '#3a2f5a',
+    body: '#ecd7b2', bodyD: '#dcc4a5', bodyO: '#b39877',
+    orange: '#ca7241', orangeD: '#a34f2a', orangeL: '#f9c781',
+    cream: '#f9efc5', white: '#fdf6e3',
+    navy: '#231941', navyD: '#14102b', navyL: '#31214f',
+    steel: '#636e91', steelL: '#8a93b5', steelD: '#4a5474',
+    belt: '#3a3f66', beltL: '#6f7bb0',
+    gold: '#f9c781', yellow: '#fedda9', yellowL: '#ffe9b0',
+    red: '#e07373', redD: '#a34a42', badge: '#c73e34',
+    copper: '#d68a4a', copperL: '#f5b57a', copperD: '#a35f2c',
+    blue: '#4f7fb8',
+    line: '#c9c3de'
   };
 
   var BEAT = 0.5;
@@ -28,26 +39,27 @@
     /* beats where an x2 FASTER event fires */
     faster: [12, 20, 28, 36, 40, 44, 46],
     banners: [
-      { b0: 0, b1: 4, n: 0, lines: ['HOW DOES A', 'WASHER WORK?'], red: 1, sub: 'MOTOR: 1400 RPM IN SPIN' },
-      { b0: 4, b1: 10, n: 0, lines: ['TOO FAST TO SEE'], red: -1, sub: "LET'S SLOW IT DOWN" },
-      { b0: 12, b1: 20, n: 1, lines: ['WHAT SPINS IT?'], red: -1, sub: 'A MOTOR AND A BELT' },
-      { b0: 20, b1: 28, n: 2, lines: ['WHAT PULLS IT?'], red: -1, sub: 'COILS PULL A MAGNET' },
-      { b0: 28, b1: 36, n: 3, lines: ['WHAT LINKS THEM?'], red: -1, sub: 'ONE BELT, THREE PARTS' },
-      { b0: 36, b1: 40, n: 0, lines: ['ALL TOGETHER'], red: -1, sub: '' },
-      { b0: 40, b1: 44, n: 0, lines: ['UNEVEN LOAD?'], red: -1, sub: 'SENSORS CATCH IT' },
-      { b0: 52, b1: 56, n: 0, lines: ['1400 RPM.', 'ONE DRUM.'], red: 0, sub: '' },
-      { b0: 56, b1: 64, n: 0, lines: ['HOW DOES A', 'WASHER WORK?'], red: 1, sub: 'MOTOR: 1400 RPM IN SPIN' }
+      { b0: 0, b1: 4, lines: ['HOW DOES A', 'WASHER WORK?'], sub: 'MOTOR: 1400 RPM IN SPIN', big: 1, tag: 'WASHER' },
+      { b0: 4, b1: 10, lines: ['TOO FAST TO SEE'], sub: "LET'S SLOW IT DOWN", tag: 'CUTAWAY' },
+      { b0: 12, b1: 20, lines: ['WHAT SPINS THE DRUM?'], sub: 'A MOTOR AND A BELT', tag: 'DRIVE' },
+      { b0: 20, b1: 28, lines: ['WHAT PULLS THE BELT?'], sub: 'COILS DRAG A MAGNET', tag: 'MOTOR' },
+      { b0: 28, b1: 36, lines: ['WHAT LINKS THEM?'], sub: 'ONE BELT, THREE PARTS', tag: 'BELT' },
+      { b0: 36, b1: 40, lines: ['ALL TOGETHER'], sub: '', tag: 'ALL' },
+      { b0: 40, b1: 44, lines: ['UNEVEN LOAD?'], sub: 'IT SHAKES. SENSORS CATCH IT.', tag: 'LOAD' },
+      { b0: 44, b1: 48, lines: ['FLOOR IT!'], sub: '', tag: 'MAX', big: 1 },
+      { b0: 52, b1: 56, lines: ['1,400 RPM. ONE DRUM.'], sub: '', tag: 'SPIN' },
+      { b0: 56, b1: 64, lines: ['HOW DOES A', 'WASHER WORK?'], sub: 'REMEMBER? NOW YOU KNOW.', big: 1, tag: 'WASHER' }
     ],
-    /* part labels: a tag at (x, y) on a leader line to the 3D anchor, tracked every frame */
+    /* part labels: a tag at (x, y) on a leader line to the anchor, tracked every frame */
     labels: [
-      { b0: 13, b1: 20, text: 'DRUM', x: 6, y: 96, anchor: 'drum' },
-      { b0: 14, b1: 20, text: 'BELT', x: 6, y: 300, anchor: 'belt' },
-      { b0: 15, b1: 20, text: 'PULLEY', x: 196, y: 330, anchor: 'pulley' },
-      { b0: 21, b1: 28, text: 'COIL', x: 6, y: 150, anchor: 'coil' },
-      { b0: 22, b1: 28, text: 'MAGNET', x: 170, y: 250, anchor: 'magnet' },
-      { b0: 29, b1: 36, text: 'DRUM', x: 6, y: 150, anchor: 'drum' },
-      { b0: 30, b1: 36, text: 'PULLEY', x: 196, y: 300, anchor: 'pulley' },
-      { b0: 31, b1: 36, text: 'MOTOR', x: 170, y: 380, anchor: 'motor' }
+      { b0: 13, b1: 20, text: 'DRUM', x: 8, y: 120, anchor: 'drum' },
+      { b0: 14, b1: 20, text: 'BELT', x: 8, y: 306, anchor: 'belt' },
+      { b0: 15, b1: 20, text: 'PULLEY', x: 186, y: 262, anchor: 'pulley' },
+      { b0: 21, b1: 28, text: 'COIL', x: 8, y: 150, anchor: 'coil' },
+      { b0: 22, b1: 28, text: 'MAGNET', x: 168, y: 226, anchor: 'magnet' },
+      { b0: 29, b1: 36, text: 'DRUM', x: 8, y: 140, anchor: 'drum' },
+      { b0: 30, b1: 36, text: 'PULLEY', x: 182, y: 296, anchor: 'pulley' },
+      { b0: 31, b1: 36, text: 'MOTOR', x: 158, y: 424, anchor: 'motor' }
     ]
   };
 
@@ -97,12 +109,16 @@
     return s + 'x SLOWER';
   }
 
+  /* drum rpm for the HUD counters */
+  function drumRpm(t) { return Math.round(rpmAt(t) * 2 / 9); }
+
   function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
   function easeOut(t) { return 1 - Math.pow(1 - clamp(t, 0, 1), 3); }
 
   global.WORLD = {
     C: C, TL: TL, dur: TL.dur, BEAT: BEAT,
-    slowAt: slowAt, angleAt: angleAt, rpmAt: rpmAt, slowLabel: slowLabel, fasterAge: fasterAge,
+    slowAt: slowAt, angleAt: angleAt, rpmAt: rpmAt, drumRpm: drumRpm,
+    slowLabel: slowLabel, fasterAge: fasterAge,
     clamp: clamp, easeOut: easeOut
   };
 })(window);
