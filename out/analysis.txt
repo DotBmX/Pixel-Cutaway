@@ -36,7 +36,7 @@ t=20.00 blocks[1px x55326,2px x10643,4px x1571] palette #0e122d:32% #171229:19% 
 t=22.00 blocks[1px x62212,2px x11635,4px x1615] palette #0e122d:22% #2d2c39:15% #a48877:13% #241929:13% #dfdab7:11% #653d2f:11% #15132c:11% #070515:2% #0d183b:2% #0f1226:1%
 t=24.00 blocks[1px x53889,2px x10109,4px x1449] palette #0e122d:35% #5b3931:22% #1c152a:13% #b08e62:13% #ebe0b3:12% #0e163a:2% #020312:1% #0e0b1f:1% #0e1129:1% #0e162e:0%
 t=26.00 blocks[1px x50799,2px x17651,4px x2682] palette #5a5c71:16% #806d6d:15% #fef0b3:13% #d2a970:12% #ae846c:12% #685d66:12% #dccda3:10% #261d2d:5% #a08f80:3% #af836d:3%
-error: cannot identify image file <_io.BytesIO object at 0x75fa01ebb2e0> b''
+error: cannot identify image file <_io.BytesIO object at 0x7ed4daebf290> b''
 ======================================================================
 toothbrush.mp4
 length 32.07s | stream|codec_name=h264|codec_type=video|width=1080|height=1920|r_frame_rate=60/1 | stream|codec_name=aac|codec_type=audio|sample_rate=44100|channels=2|r_frame_rate=0/0
@@ -59,4 +59,4 @@ t=24.00 blocks[1px x37842,2px x9909,3px x1879] palette #141837:35% #151b3a:23% #
 t=26.00 blocks[1px x36408,2px x10064,3px x1963] palette #141837:33% #151c3b:20% #6a555a:17% #c7c9ca:12% #24243e:9% #151938:3% #231227:2% #16132f:1% #0a0c24:1% #161831:1%
 t=28.00 blocks[1px x27085,2px x9617,3px x1886] palette #76798a:33% #7e7e8e:17% #a1979e:15% #777a8b:14% #e2e4e1:14% #323a60:3% #946c75:2% #7d7987:1% #76798d:1% #767987:1%
 t=30.00 blocks[1px x16584,2px x7127,4px x1984] palette #19203e:22% #141837:21% #c6c4dd:16% #40304b:16% #1e213e:13% #19213f:3% #281737:3% #070920:3% #19203b:3% #13203e:0%
-error: cannot identify image file <_io.BytesIO object at 0x75fa0f7c99e0> b''
+error: cannot identify image file <_io.BytesIO object at 0x7ed4da5f6c50> b''
