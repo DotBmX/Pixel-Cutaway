@@ -16,29 +16,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Fetch reference videos from repository secrets
-        env:
-          REFERENCE_DRILL_URL: ${{ secrets.REFERENCE_DRILL_URL }}
-          REFERENCE_TOOTHBRUSH_URL: ${{ secrets.REFERENCE_TOOTHBRUSH_URL }}
-          REFERENCE_CAR_URL: ${{ secrets.REFERENCE_CAR_URL }}
-        run: |
-          mkdir -p reference
-          fetched=0
-          for pair in "drill:$REFERENCE_DRILL_URL" "toothbrush:$REFERENCE_TOOTHBRUSH_URL" "car-engine:$REFERENCE_CAR_URL"; do
-            name="${pair%%:*}"
-            url="${pair#*:}"
-            [ -z "$url" ] && continue
-            if curl -fL --retry 3 -o "reference/$name.mp4" "$url"; then
-              fetched=$((fetched + 1))
-            else
-              echo "::warning::could not fetch $name (bad or expired link?)"
-            fi
-          done
-          if [ "$fetched" -eq 0 ]; then
-            echo "No REFERENCE_*_URL secrets are set"
-            exit 1
-          fi
-          ls -l reference
+      - name: Check the committed reference videos are present
+        run: ls -l reference
 
       - name: Install ffmpeg and Python libraries
         run: |
